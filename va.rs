@@ -155,14 +155,20 @@ where
 // pattern: SCALAR_INIT, then dispatch by type pair, create result K.
 // ===================================================================
 
-fn dyadic_scalar(
+fn dyadic_scalar<FII, FFF, FFI, FIF>(
     a: &K,
     b: &K,
-    op_ii: fn(i64, i64) -> i64,
-    op_ff: fn(f64, f64) -> f64,
-    _op_fi: fn(f64, i64) -> f64,
-    _op_if: fn(i64, f64) -> f64,
-) -> K {
+    op_ii: FII,
+    op_ff: FFF,
+    _op_fi: FFI,
+    _op_if: FIF,
+) -> K
+where
+    FII: Fn(i64, i64) -> i64 + Copy + Send + Sync,
+    FFF: Fn(f64, f64) -> f64 + Copy + Send + Sync,
+    FFI: Fn(f64, i64) -> f64 + Copy + Send + Sync,
+    FIF: Fn(i64, f64) -> f64 + Copy + Send + Sync,
+{
     let s = scalar_init(a, b);
 
     let abs_at = s.at.abs();
@@ -437,7 +443,7 @@ pub fn minus(a: &K, b: &K) -> K {
 // Core numeric and comparison primitives from va.c / vc.c
 // ===================================================================
 
-fn each_numeric_i64(x: &K, f: fn(f64) -> i64) -> K {
+fn each_numeric_i64<F: Fn(f64) -> i64 + Copy>(x: &K, f: F) -> K {
     match &x.data {
         KData::Ints(v) => {
             let out: Vec<i64> = v.iter().map(|&a| f(a as f64)).collect();

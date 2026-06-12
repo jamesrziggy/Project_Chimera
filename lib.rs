@@ -7,5 +7,6 @@ pub mod piece;
 pub mod seeder;
 pub mod torrent;
 pub mod ffi;
+pub mod wire;
 
 

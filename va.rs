@@ -155,14 +155,20 @@ where
 // pattern: SCALAR_INIT, then dispatch by type pair, create result K.
 // ===================================================================
 
-fn dyadic_scalar(
+fn dyadic_scalar<FII, FFF, FFI, FIF>(
     a: &K,
     b: &K,
-    op_ii: fn(i64, i64) -> i64,
-    op_ff: fn(f64, f64) -> f64,
-    _op_fi: fn(f64, i64) -> f64,
-    _op_if: fn(i64, f64) -> f64,
-) -> K {
+    op_ii: FII,
+    op_ff: FFF,
+    _op_fi: FFI,
+    _op_if: FIF,
+) -> K
+where
+    FII: Fn(i64, i64) -> i64 + Copy + Send + Sync,
+    FFF: Fn(f64, f64) -> f64 + Copy + Send + Sync,
+    FFI: Fn(f64, i64) -> f64 + Copy + Send + Sync,
+    FIF: Fn(i64, f64) -> f64 + Copy + Send + Sync,
+{
     let s = scalar_init(a, b);
 
     let abs_at = s.at.abs();
@@ -437,7 +443,7 @@ pub fn minus(a: &K, b: &K) -> K {
 // Core numeric and comparison primitives from va.c / vc.c
 // ===================================================================
 
-fn each_numeric_i64(x: &K, f: fn(f64) -> i64) -> K {
+fn each_numeric_i64<F: Fn(f64) -> i64 + Copy>(x: &K, f: F) -> K {
     match &x.data {
         KData::Ints(v) => {
             let out: Vec<i64> = v.iter().map(|&a| f(a as f64)).collect();
@@ -2411,12 +2417,14 @@ pub fn _2m(x: &K) -> K {
         panic!("type error: monadic 2: expects integer function ID");
     }
     let fno = x.ki_data()[0];
-    let valence = match fno {
-        101 | 102 | 103 | 105 => 1,
-        104 => 2,
-        _ => 1, // Default valence
-    };
-    K::from_list(vec![x.clone(), K::ki(valence)])
+    let valence = crate::ffi::registry()
+        .read()
+        .ok()
+        .and_then(|r| r.valence(fno));
+    match valence {
+        Some(v) => K::from_list(vec![x.clone(), K::ki(v as i64)]),
+        None => panic!("value error: unknown foreign function ID {}", fno),
+    }
 }
 
 #[allow(dead_code)]
@@ -2663,11 +2671,32 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "FFI error: arity error: sin expects 1 argument")]
+    #[should_panic(expected = "FFI error: arity error: fno 104 expects 2 argument(s), got 3")]
     fn test_ffi_failures() {
-        // Calling sin (101) with 2 arguments should fail/panic
-        let args = K::from_list(vec![K::kf(1.0), K::kf(2.0)]);
-        _2d(&K::ki(101), &args);
+        // add_two (104) has valence 2; three arguments must fail
+        let args = K::from_list(vec![K::kf(1.0), K::kf(2.0), K::kf(3.0)]);
+        _2d(&K::ki(104), &args);
+    }
+
+    #[test]
+    fn test_ffi_valence_driven() {
+        // Under valence-driven dispatch a general list is ONE argument to sin
+        let args = K::from_list(vec![K::kf(0.0), K::kf(0.0)]);
+        let res = _2d(&K::ki(101), &args);
+        assert_eq!(res.t, 0);
+        assert_eq!(res.kk_data().len(), 2);
+
+        // sum_all over a list of vectors reduces with plus
+        let lov = K::from_list(vec![K::from_ints(vec![1, 2]), K::from_ints(vec![3, 4])]);
+        let sum = _2d(&K::ki(105), &lov);
+        assert_eq!(sum.ki_data(), &[4, 6]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_ffi_unknown_projection() {
+        // Unknown function IDs must be rejected at projection time
+        _2m(&K::ki(999));
     }
 }
 

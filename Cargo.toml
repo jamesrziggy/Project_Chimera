@@ -19,6 +19,10 @@ path = "bench_perf.rs"
 name = "test_torrent"
 path = "test_torrent.rs"
 
+[[bin]]
+name = "harness"
+path = "harness.rs"
+
 [lib]
 name = "kona_rs"
 path = "lib.rs"
